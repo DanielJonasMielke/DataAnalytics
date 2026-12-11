@@ -34,6 +34,8 @@ DWD station Hamburg-Fuhlsbüttel (01975), from 01.04.2024 until today, using the
 - Download temperature and precipitation at the station from all 5 sources and save them as CSV files.
 - Explore each source and compare DWD against every model in Jupyter notebooks (`explore_data/`, in German).
   Notebook 06 also builds one unified table (`data/prepared/forecasts_vs_dwd.csv`) for the modelling step.
+- Add the features for modelling (error, model family, time of day, season, rain and extreme flags) with
+  `uv run ./process_data/06_build_features.py`. It writes `data/prepared/features.csv`.
 
 ```
 ├── process_data/
@@ -42,7 +44,8 @@ DWD station Hamburg-Fuhlsbüttel (01975), from 01.04.2024 until today, using the
 │   ├── 02_download_aifs_data.py       AIFS Single        -> data/aifs_single/
 │   ├── 03_download_graphcast_data.py  GraphCast          -> data/graphcast/
 │   ├── 04_download_ifs_data.py        IFS control run    -> data/ifs/
-│   └── 05_download_gfs_data.py        GFS                -> data/gfs/
+│   ├── 05_download_gfs_data.py        GFS                -> data/gfs/
+│   └── 06_build_features.py           features for modelling -> data/prepared/features.csv
 ├── explore_data/
 │   ├── 01_first_look_dwd.ipynb ... 05_first_look_gfs.ipynb   first look at each source
 │   └── 06_compare_dwd_vs_models.ipynb                         DWD vs. each model, all models together

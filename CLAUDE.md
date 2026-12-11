@@ -36,6 +36,53 @@ Course milestones: 20.11.2026 data preparation + exploratory analysis, 18.12.202
   timestamp. A 6 h window ending at t = DWD hours t-5 ... t.
 - **Fair comparison:** only use the init days where all four models have a run (759 days; GraphCast has gaps).
 
+## Feature decisions (for modelling, decided 11.12.2026)
+
+Script `process_data/06_build_features.py` adds these columns to the joined table and drops rows:
+
+- **In total 18 % of the rows are dropped** (144,800 to 119,345).
+- **17 % because of the GraphCast gaps:** days without a GraphCast run are dropped for *all four* models (fair
+  comparison), leaving 759 of about 960 forecast days. GraphCast misses mostly late Aug 2024 to Jan 2025 and
+  May/Jun 2026, so **winter 2024/25 is underrepresented** and winter results rest mostly on 2025/26. Name this as a
+  limitation in the presentation. (Slides and notebook 06 already used the same 759 days.)
+  Common days per winter (Dec-Feb): 2024/25 only 37, 2025/26 90. Per season: summer 250, spring 217,
+  autumn 165, winter 127 (autumn is also thin because the gap starts in late August 2024).
+- **1 % because the measurement or forecast value is missing** in that row.
+
+Every extreme flag describes the *measured* hour, so all models and lead times forecasting that hour get the
+same flag.
+
+| Column | Meaning | Why / used later for |
+| --- | --- | --- |
+| `err_t2m` | forecast minus measurement in °C; negative = model too cold | The absolute error hides the direction; the mean signed error is the bias. Target of the regression (cold bias), basis for extremes and association rules |
+| `family` | `AI` (AIFS, GraphCast) or `physics` (IFS, GFS) | Research question 3 compares the families; input for regression and association rules |
+| `hour` | hour of `valid_time`: 0, 6, 12 or 18 UTC | Separates time of day from lead time (with 00 UTC starts both are linked); cold bias question |
+| `season` | from the month of `valid_time` (Dec-Feb winter, ...) | Which season is hardest. `valid_time`, not `init_time`, because a +240 h forecast can be valid in the next season |
+| `forecast_wet`, `obs_wet` | at least 0.1 mm in the 6 h window | 0.1 mm is the smallest amount DWD measures and the usual "precipitation day" limit; without it tiny model values (0.05 mm) would count as rain. Basis for rain as classification (precision, recall, F1) |
+| `obs_t2m_anom` | measured temperature minus the typical value for that month and time of day (mean over our period) | Basis for the temperature extreme flags |
+| `obs_hot`, `obs_cold` | `obs_t2m_anom` in the top / bottom 5 %: at least +6.3 °C above or 5.5 °C below typical (about 158 hours each) | Do models smooth extremes? |
+| `obs_heavy_rain` | wettest 10 % of the wet windows: at least 5.4 mm per 6 h (72 windows) | Heavy rain underestimated? |
+
+How the thresholds were chosen (one-off check on 11.12.2026, not in a notebook). Criteria: enough *independent*
+events (flagged hours at most 24 h apart count as one event), no mixing with season or time of day, and a stable
+result (95 % bootstrap range over events for the difference AIFS minus IFS).
+
+- **Reference for temperature extremes:** compared with the whole data, 90 % of "hot" hours were summer and 88 % of
+  "cold" hours winter (extreme = season). Compared per month, 62 % of hot hours were 12 UTC and 60 % of cold hours
+  00 UTC (extreme = time of day, which mixes with the cold bias). Compared per month *and* time of day, flags spread
+  over all seasons and hours (still fewer hot flags at 06 UTC, 2 %, than at 12 UTC, 7 %).
+- **5 % for temperature:** about 48 events per side. From 1 % to 5 % the bootstrap range for AIFS minus IFS shrinks
+  strongly (width 1.6 to 0.3 °C, lead 1-3 days), after 5 % hardly at all, while the flagged hours become clearly less
+  extreme (mean deviation +8.2 °C at 5 %, +5.4 °C at 20 %). The model ranking is the same for 2 % to 20 %.
+- **10 % for heavy rain:** 5 % gives only 37 windows (31 events) and the model ranges overlap completely; 10 % gives
+  72 windows (52 events), similar to the temperature extremes. The DWD warning level for heavy rain (20 mm in 6 h)
+  was reached only 6 times, too rare to use. Even at 10 % the models cannot be clearly separated on heavy rain; all
+  of them forecast only about 20 to 40 % of the heavy-rain amount (lead 1-3 days).
+- **Selection effect (for interpretation):** because extremes are picked from the measurement, every imperfect
+  forecast looks smoothed (too cold on hot hours, too warm on cold ones). Only differences between models are
+  meaningful. First hint: on hot hours IFS is more too cold than AIFS (against our hypothesis); on cold hours AIFS
+  and IFS do not differ.
+
 ## Current state
 
 Full downloads are done (forecasts 01.04.2024 to 17./18.11.2026). The team copied all CSVs by hand into
@@ -47,6 +94,9 @@ notebooks 01 to 05 look at each source alone (completeness, missing values, rang
 units, findings at the end); notebook 06 is deliberately short: it unifies all models, joins them with DWD, shows per model a scatter
 (day 2) and the temperature MAE by lead time, and compares all models on common days (MAE, share of wet windows).
 Keep it short; the team wants only the essentials there. Notebook 06 writes the tidy table `data/prepared/forecasts_vs_dwd.csv`.
+
+Modelling has started: `process_data/06_build_features.py` turns that table into `data/prepared/features.csv`
+(common days only, plus the features described above).
 
 Main findings so far (common days): AIFS and GraphCast have the lowest temperature MAE at all lead times (about
 0.9 °C at +24 h, 2.8 to 3.0 °C at +240 h), IFS is 0.1 to 0.4 °C worse, GFS worst. All models are too cold, most at
@@ -66,6 +116,7 @@ Download code is in `process_data/`, exploration notebooks in `explore_data/`. S
 | `03_download_graphcast_data.py` | GraphCast from public S3 bucket `noaa-oar-mlwp-data`, parallel (`--workers`, default 4)                                                                         |
 | `04_download_ifs_data.py`       | IFS ensemble member 0 (control run) via dynamical.org                                                                                                           |
 | `05_download_gfs_data.py`       | GFS via dynamical.org                                                                                                                                           |
+| `06_build_features.py`          | Reads `prepared/forecasts_vs_dwd.csv`, keeps common days, adds features, writes `prepared/features.csv` (needs notebook 06 run first) |
 
 | Notebook (`explore_data/`)      | Purpose                                                                                       |
 | ------------------------------- | --------------------------------------------------------------------------------------------- |
@@ -97,16 +148,18 @@ All in `data/` (git-ignored, re-created by the scripts).
 | `graphcast/graphcast_ifs_hamburg_t2m_precip.csv` | `init_time, s3_prefix, time, t2, apcp`                                      | **Kelvin**; `apcp` is 6 h accumulation in **metres**; no lead-time column (`time` is the valid time); about 3500 tiny negative `apcp` values (clip to 0); NetCDF fill value 9.97e36 since 18.06.2026 at lead 0 and +6 h (set to NaN); only `GRAP_v100_IFS`; 201 of 962 days missing, mostly late Aug 2024 to Jan 2025 and May/Jun 2026 |
 | `dwd/dwd_01975_air_temperature_hourly.csv`       | `time, TT_TU, RF_TU, QN_9, source`                                          | °C, relative humidity %; `time` in UTC                                                                                                                                   |
 | `dwd/dwd_01975_precipitation_hourly.csv`         | `time, R1, RS_IND, WRTR, QN_8, source`                                      | `R1` is mm per hour; `time` in UTC; values from 05.09.2026 on only formally checked (`QN` = 1)                                                                          |
-| `prepared/forecasts_vs_dwd.csv` (from notebook 06) | `model, init_time, lead_time_h, valid_time, t2m, precip, obs_t2m, obs_precip` | °C and mm per 6 h; lead times +6 h to +240 h; one row per model, run and lead time                                                                                      |
+| `prepared/forecasts_vs_dwd.csv` (from notebook 06) | `model, init_time, lead_time_h, valid_time, t2m, precip, obs_t2m, obs_precip, abs_err_t2m` | °C and mm per 6 h; lead times +6 h to +240 h; one row per model, run and lead time; all days, not only common days                                                     |
+| `prepared/features.csv` (from script 06)         | the above plus `family, hour, season, err_t2m, obs_t2m_anom, obs_hot, obs_cold, forecast_wet, obs_wet, obs_heavy_rain` | common days only, 119,345 rows; flags are True/False; see "Feature decisions" |
 
 Also present in `data/dwd/`: the raw DWD zip files (re-downloaded automatically when missing).
 
 ## Next steps
 
-1. Optional: move the preparation from notebook 06 into a script in `process_data/` so the tidy table is rebuilt
-   without running the notebook; decide whether to keep the AIFS version column.
-2. Modelling and evaluation (18.12.): regression, clustering, outlier detection, association rules, as in the project
-   idea. Starting hypotheses: AI better on temperature; AI smears precipitation into frequent light rain;
+1. Optional: move the preparation from notebook 06 into a script as well (script 06 still depends on the notebook);
+   decide whether to keep the AIFS version column (so far: ignore it, name it as a limitation).
+2. Modelling and evaluation (18.12.), on `features.csv`, in this order: rain as classification (precision, recall, F1
+   per model and lead time), regression of `err_t2m` on time of day and season, extremes and outliers (model
+   differences on flagged hours, faulty values like the GFS 43 °C), then clustering and association rules. Starting hypotheses: AI better on temperature; AI smears precipitation into frequent light rain;
    cold bias depends on time of day (strongest at 18 UTC); temperature extremes need a closer look.
 
 ## Working conventions
