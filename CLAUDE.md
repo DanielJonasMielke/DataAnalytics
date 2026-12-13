@@ -96,7 +96,14 @@ units, findings at the end); notebook 06 is deliberately short: it unifies all m
 Keep it short; the team wants only the essentials there. Notebook 06 writes the tidy table `data/prepared/forecasts_vs_dwd.csv`.
 
 Modelling has started: `process_data/06_build_features.py` turns that table into `data/prepared/features.csv`
-(common days only, plus the features described above).
+(common days only, plus the features described above). Modelling notebooks live in `model_data/` (German, like
+`explore_data/`, executed with outputs, read `data/prepared/features.csv`).
+
+Rain as classification (`model_data/01_rain_classification.ipynb`, all lead times together): F1 is almost equal for
+all models (0.51 to 0.52). AI has high recall (AIFS 0.84, GraphCast 0.80) and low precision (0.38, 0.39), physics
+the other way round (IFS 0.64 / 0.43, GFS 0.62 / 0.44). Accuracy misleads: "never rain" reaches 0.77. F1 falls from
+about 0.7 (day 1) to about 0.3 (day 10); from about day 8 the physics models fall below the "always rain" baseline
+(F1 0.37), AI stays around it; precision of all models drops to the wet share (23 %) by day 10.
 
 Main findings so far (common days): AIFS and GraphCast have the lowest temperature MAE at all lead times (about
 0.9 °C at +24 h, 2.8 to 3.0 °C at +240 h), IFS is 0.1 to 0.4 °C worse, GFS worst. All models are too cold, most at
@@ -106,7 +113,7 @@ heavy rain is underestimated by all models.
 
 ## Codebase
 
-Download code is in `process_data/`, exploration notebooks in `explore_data/`. Scripts run with `uv run ./process_data/<script>.py`. Scripts 02 to 05 also accept `--limit N` (first N forecasts); script 01 (DWD) has no `--limit` and always saves the full window.
+Download code is in `process_data/`, exploration notebooks in `explore_data/`, modelling notebooks in `model_data/`. Scripts run with `uv run ./process_data/<script>.py`. Scripts 02 to 05 also accept `--limit N` (first N forecasts); script 01 (DWD) has no `--limit` and always saves the full window.
 
 | File                            | Purpose                                                                                                                                                         |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -126,6 +133,10 @@ Download code is in `process_data/`, exploration notebooks in `explore_data/`. S
 | `04_first_look_ifs.ipynb`       | IFS completeness, step change at +144 h, precipitation per 6 h window                         |
 | `05_first_look_gfs.ipynb`       | GFS completeness, step change at +120 h, 43 °C outlier at +255 h, precipitation per 6 h window |
 | `06_compare_dwd_vs_models.ipynb`| Unify and join, DWD vs each model (scatter + MAE), all models on common days, short findings  |
+
+| Notebook (`model_data/`)        | Purpose                                                                                       |
+| ------------------------------- | --------------------------------------------------------------------------------------------- |
+| `01_rain_classification.ipynb`  | Rain yes/no per 6 h window as classification: TP/FP/FN/TN, accuracy, precision, recall, F1 per model, baselines "never/always rain", scores by lead time. Counted with pandas, no scikit-learn |
 
 How the downloads work:
 
@@ -157,8 +168,8 @@ Also present in `data/dwd/`: the raw DWD zip files (re-downloaded automatically 
 
 1. Optional: move the preparation from notebook 06 into a script as well (script 06 still depends on the notebook);
    decide whether to keep the AIFS version column (so far: ignore it, name it as a limitation).
-2. Modelling and evaluation (18.12.), on `features.csv`, in this order: rain as classification (precision, recall, F1
-   per model and lead time), regression of `err_t2m` on time of day and season, extremes and outliers (model
+2. Modelling and evaluation (18.12.), on `features.csv`, in this order: rain as classification (done, notebook
+   `model_data/01`), regression of `err_t2m` on time of day and season, extremes and outliers (model
    differences on flagged hours, faulty values like the GFS 43 °C), then clustering and association rules. Starting hypotheses: AI better on temperature; AI smears precipitation into frequent light rain;
    cold bias depends on time of day (strongest at 18 UTC); temperature extremes need a closer look.
 

@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Why do the error curves zigzag?</title>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --surface-0: #f6f6f4;
+    --surface-1: #ffffff;
+    --border: #e2e2de;
+    --grid: #ececea;
+    --text-primary: #191919;
+    --text-secondary: #666666;
+    --neutral-mark: #8a8a8a;
+    --accent: #191919;
+    --tod-0: #257de0;   /* 00 UTC night */
+    --tod-6: #00b894;   /* 06 UTC morning */
+    --tod-12: #f47230;  /* 12 UTC midday */
+    --tod-18: #6a4ce2;  /* 18 UTC evening */
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-0: #121212;
+      --surface-1: #191919;
+      --border: #333333;
+      --grid: #2a2a2a;
+      --text-primary: #efefef;
+      --text-secondary: #9c9c9c;
+      --neutral-mark: #8f8f8f;
+      --accent: #efefef;
+      --tod-0: #338ced;
+      --tod-6: #00a888;
+      --tod-12: #e76624;
+      --tod-18: #9887ef;
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --surface-0: #121212;
+    --surface-1: #191919;
+    --border: #333333;
+    --grid: #2a2a2a;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --neutral-mark: #8f8f8f;
+    --accent: #efefef;
+    --tod-0: #338ced;
+    --tod-6: #00a888;
+    --tod-12: #e76624;
+    --tod-18: #9887ef;
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  .viz-root {
+    min-height: 100vh;
+    background: var(--surface-0);
+    color: var(--text-primary);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: 24px 16px 48px;
+  }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--text-secondary); margin: 0 0 18px; max-width: 760px; }
+
+  .controls {
+    display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: flex-end;
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px;
+    padding: 14px 16px; margin-bottom: 16px;
+  }
+  .ctrl { display: flex; flex-direction: column; gap: 4px; min-width: 150px; }
+  .ctrl label { font-size: 12px; color: var(--text-secondary); }
+  .ctrl .val { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg button {
+    border: 0; background: transparent; color: var(--text-primary); padding: 6px 12px;
+    font: inherit; font-size: 13px; cursor: pointer;
+  }
+  .seg button.on { background: var(--accent); color: var(--surface-1); }
+  .btn {
+    border: 1px solid var(--border); background: transparent; color: var(--text-primary);
+    border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer;
+  }
+  input[type=range] { width: 160px; accent-color: var(--accent); }
+
+  .card {
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px;
+    padding: 14px 16px 10px; margin-bottom: 16px;
+  }
+  .card h2 { font-size: 15px; margin: 0 0 2px; }
+  .card .hint { color: var(--text-secondary); font-size: 13px; margin: 0 0 8px; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; margin: 4px 0 6px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .chip { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+  .row2 { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; }
+  @media (max-width: 860px) { .row2 { grid-template-columns: 1fr; } }
+
+  .group-box { font-size: 13px; }
+  .group-box h3 { font-size: 14px; margin: 0 0 6px; }
+  .group-box table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  .group-box .scroll { max-height: 430px; overflow-y: auto; }
+  .group-box td { white-space: nowrap; }
+  .group-box td, .group-box th { padding: 3px 4px; text-align: left; border-bottom: 1px solid var(--grid); }
+  .group-box th { color: var(--text-secondary); font-weight: 500; }
+  .group-box .mean td { font-weight: 600; border-bottom: 0; }
+  .muted { color: var(--text-secondary); }
+
+  .explain {
+    border-left: 3px solid var(--accent); padding: 8px 12px; margin: 4px 0 0;
+    background: var(--surface-0); border-radius: 0 8px 8px 0;
+  }
+  svg { display: block; width: 100%; height: auto; overflow: visible; }
+  svg text { fill: var(--text-secondary); font-size: 11px; }
+  svg .label-strong { fill: var(--text-primary); font-weight: 600; }
+
+  .tooltip {
+    position: fixed; pointer-events: none; z-index: 10; display: none;
+    background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.12);
+    font-variant-numeric: tabular-nums; line-height: 1.5;
+  }
+  details { margin-top: 8px; font-size: 13px; }
+  details table { border-collapse: collapse; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  details td, details th { padding: 2px 10px 2px 0; text-align: left; border-bottom: 1px solid var(--grid); }
+  details th { color: var(--text-secondary); font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<div class="wrap">
+  <h1>Why do the error curves zigzag?</h1>
+  <p class="sub">A small, made-up example. Several forecast runs, each looking a few days ahead in 6&nbsp;h steps.
+    We assume midday is harder to forecast than night. Hover over a dot or a lead time to see which
+    forecasts end up in the same group.</p>
+
+  <div class="controls">
+    <div class="ctrl">
+      <label>Start time of the runs</label>
+      <div class="seg" id="mode">
+        <button data-mode="fixed" class="on">All at 00 UTC</button>
+        <button data-mode="random">Random (00/06/12/18)</button>
+      </div>
+    </div>
+    <div class="ctrl">
+      <label>Number of runs: <span class="val" id="runs-val"></span></label>
+      <input type="range" id="runs" min="2" max="20" step="1" value="5">
+    </div>
+    <div class="ctrl">
+      <label>Forecast length: <span class="val" id="lead-val"></span></label>
+      <input type="range" id="lead" min="48" max="120" step="24" value="72">
+    </div>
+    <div class="ctrl">
+      <label>Error growth per day: <span class="val" id="growth-val"></span></label>
+      <input type="range" id="growth" min="0" max="1.5" step="0.1" value="0.5">
+    </div>
+    <div class="ctrl">
+      <label>Extra error at midday: <span class="val" id="tod-val"></span></label>
+      <input type="range" id="tod" min="0" max="2" step="0.1" value="1">
+    </div>
+    <div class="ctrl">
+      <label>Random noise: <span class="val" id="noise-val"></span></label>
+      <input type="range" id="noise" min="0" max="0.8" step="0.05" value="0.2">
+    </div>
+    <button class="btn" id="reroll">New random draw</button>
+  </div>
+
+  <div class="legend" id="legend"></div>
+
+  <div class="card">
+    <h2>Step 1 · The raw forecasts</h2>
+    <p class="hint">One row per run. The thin line runs from the start of the run to its last forecast; each dot is one
+      forecast, placed at the hour it is <em>for</em> (valid time). Colour = time of day of that hour.</p>
+    <div id="calendar"></div>
+  </div>
+
+  <div class="row2">
+    <div class="card">
+      <h2>Step 2 · Group by lead time and average</h2>
+      <p class="hint">Each dot = mean error of all forecasts with that lead time (one per run).
+        Grey line = what you see in the notebook.</p>
+      <label style="font-size:13px;"><input type="checkbox" id="split"> Also draw one line per time of day</label>
+      <div id="chart"></div>
+      <details>
+        <summary>Show as table</summary>
+        <div id="table"></div>
+      </details>
+    </div>
+    <div class="card group-box" id="group"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 3 · What it means</h2>
+    <div class="explain" id="explain"></div>
+  </div>
+</div>
+<div class="tooltip" id="tip"></div>
+</div>
+
+<script>
+// ---------- settings and state ----------
+const HOURS = [0, 6, 12, 18];
+const TOD_NAME = { 0: "night", 6: "morning", 12: "midday", 18: "evening" };
+const TOD_WEIGHT = { 0: 0, 6: 0.3, 12: 1, 18: 0.6 };  // share of the midday extra error
+const state = { mode: "fixed", runs: 5, maxLead: 72, growth: 0.5, tod: 1, noise: 0.2, seed: 1, split: false, lead: null };
+
+const $ = (id) => document.getElementById(id);
+const cssVar = (name) => getComputedStyle(document.querySelector(".viz-root")).getPropertyValue(name).trim();
+const todColor = (h) => `var(--tod-${h})`;
+const pad2 = (n) => String(n).padStart(2, "0");
+const fmtTime = (absHour) => `Day ${Math.floor(absHour / 24) + 1}, ${pad2(absHour % 24)}:00`;
+
+// small seeded random generator, so a draw stays the same while you move sliders
+function rng(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function gauss(r) {
+  return Math.sqrt(-2 * Math.log(r() + 1e-12)) * Math.cos(2 * Math.PI * r());
+}
+
+// ---------- build the made-up data set ----------
+function buildData() {
+  const startRand = rng(state.seed * 7919 + 1);
+  const noiseRand = rng(state.seed);
+  const runs = [];
+  for (let r = 0; r < state.runs; r++) {
+    const startHour = state.mode === "fixed" ? 0 : HOURS[Math.floor(startRand() * 4)];
+    const start = r * 24 + startHour;  // hours since day 1, 00:00
+    const points = [];
+    for (let lead = 6; lead <= 120; lead += 6) {
+      const z = gauss(noiseRand);  // always draw, so noise does not change with forecast length
+      if (lead > state.maxLead) continue;
+      const valid = start + lead;
+      const hour = valid % 24;
+      let err = 0.5 + state.growth * lead / 24 + state.tod * TOD_WEIGHT[hour] + state.noise * z;
+      err = Math.max(0, Math.round(err * 100) / 100);
+      points.push({ run: r, start, lead, valid, hour, err });
+    }
+    runs.push({ run: r, start, points });
+  }
+  const all = runs.flatMap((r) => r.points);
+
+  // group by lead time
+  const groups = [];
+  for (let lead = 6; lead <= state.maxLead; lead += 6) {
+    const pts = all.filter((p) => p.lead === lead);
+    const mean = pts.reduce((s, p) => s + p.err, 0) / pts.length;
+    const hours = [...new Set(pts.map((p) => p.hour))].sort((a, b) => a - b);
+    groups.push({ lead, pts, mean, hours });
+  }
+
+  // group by lead time AND time of day (for the split lines)
+  const split = {};
+  for (const h of HOURS) {
+    split[h] = [];
+    for (let lead = 6; lead <= state.maxLead; lead += 6) {
+      const pts = all.filter((p) => p.lead === lead && p.hour === h);
+      if (pts.length) split[h].push({ lead, mean: pts.reduce((s, p) => s + p.err, 0) / pts.length });
+    }
+  }
+  return { runs, all, groups, split };
+}
+
+// ---------- svg helpers ----------
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function text(parent, x, y, str, attrs = {}) {
+  const t = el("text", { x, y, ...attrs }, parent);
+  t.textContent = str;
+  return t;
+}
+
+// ---------- tooltip ----------
+const tip = $("tip");
+function showTip(evt, html) {
+  tip.innerHTML = html;
+  tip.style.display = "block";
+  const x = Math.min(evt.clientX + 14, window.innerWidth - tip.offsetWidth - 8);
+  const y = Math.min(evt.clientY + 14, window.innerHeight - tip.offsetHeight - 8);
+  tip.style.left = x + "px";
+  tip.style.top = y + "px";
+}
+function hideTip() { tip.style.display = "none"; }
+const todChip = (h) => `<span class="chip" style="background:${todColor(h)}"></span>`;
+
+// ---------- step 1: calendar of runs ----------
+function drawCalendar(data) {
+  const box = $("calendar");
+  box.innerHTML = "";
+  const W = Math.max(box.clientWidth, 560);
+  const left = 150, right = 16, top = 34, rowH = 30;
+  const lastHour = Math.max(...data.all.map((p) => p.valid));
+  const days = Math.ceil((lastHour + 1) / 24);
+  const H = top + data.runs.length * rowH + 10;
+  const x = (h) => left + (h / (days * 24)) * (W - left - right);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}` }, box);
+
+  // day bands and hour ticks
+  for (let d = 0; d < days; d++) {
+    if (d % 2 === 1) el("rect", { x: x(d * 24), y: top - 6, width: x(24) - x(0), height: H - top, fill: cssVar("--grid"), opacity: 0.5 }, svg);
+    text(svg, x(d * 24) + 4, 12, `Day ${d + 1}`, { class: "label-strong" });
+    for (const h of HOURS) {
+      if (x(24) - x(0) > 70 || h === 0) text(svg, x(d * 24 + h), 26, pad2(h), { "text-anchor": "middle", "font-size": 10 });
+    }
+  }
+
+  const active = state.lead;
+  for (const run of data.runs) {
+    const y = top + run.run * rowH + rowH / 2;
+    text(svg, 0, y + 4, `Run ${run.run + 1} · starts ${fmtTime(run.start).replace("Day ", "day ")}`);
+    const last = run.points[run.points.length - 1].valid;
+    el("line", { x1: x(run.start), x2: x(last), y1: y, y2: y, stroke: cssVar("--neutral-mark"), "stroke-width": 1.5 }, svg);
+    el("rect", { x: x(run.start) - 1.5, y: y - 8, width: 3, height: 16, rx: 1.5, fill: cssVar("--text-primary") }, svg);  // start marker
+
+    for (const p of run.points) {
+      const on = active === null || p.lead === active;
+      const c = el("circle", {
+        cx: x(p.valid), cy: y, r: active !== null && on ? 7 : 5,
+        fill: todColor(p.hour), stroke: cssVar("--surface-1"), "stroke-width": 2,
+        opacity: on ? 1 : 0.18, style: "cursor:pointer",
+      }, svg);
+      if (active !== null && on) text(svg, x(p.valid), y - 10, p.err.toFixed(1), { "text-anchor": "middle", class: "label-strong" });
+      // bigger invisible hit area
+      const hit = el("circle", { cx: x(p.valid), cy: y, r: 11, fill: "transparent", style: "cursor:pointer" }, svg);
+      hit.addEventListener("mouseenter", (e) => {
+        setLead(p.lead);
+        showTip(e, `<b>Run ${p.run + 1}</b>, lead +${p.lead} h<br>for ${fmtTime(p.valid)} ${todChip(p.hour)} ${TOD_NAME[p.hour]}<br>error ${p.err.toFixed(2)}`);
+      });
+      hit.addEventListener("mousemove", (e) => showTip(e, tip.innerHTML));
+      hit.addEventListener("mouseleave", () => { hideTip(); });
+    }
+  }
+}
+
+// ---------- step 2: mean error by lead time ----------
+function drawChart(data) {
+  const box = $("chart");
+  box.innerHTML = "";
+  const W = Math.max(box.clientWidth, 360);
+  const H = 310, left = 40, right = 14, top = 26, bottom = 36;
+  const maxErr = Math.max(...data.all.map((p) => p.err), 1);
+  const yMax = Math.ceil(maxErr);
+  const x = (lead) => left + ((lead - 6) / (state.maxLead - 6)) * (W - left - right);
+  const y = (v) => top + (1 - v / yMax) * (H - top - bottom);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}` }, box);
+
+  // grid and axes
+  for (let v = 0; v <= yMax; v++) {
+    el("line", { x1: left, x2: W - right, y1: y(v), y2: y(v), stroke: cssVar("--grid") }, svg);
+    text(svg, left - 8, y(v) + 4, v, { "text-anchor": "end" });
+  }
+  for (const g of data.groups) {
+    if (g.lead % 12 === 0 || state.maxLead <= 72) text(svg, x(g.lead), H - bottom + 16, `+${g.lead}`, { "text-anchor": "middle" });
+  }
+  text(svg, (left + W - right) / 2, H - 4, "Lead time (h)", { "text-anchor": "middle" });
+  text(svg, 0, 10, "Mean error");
+
+  // highlighted lead time
+  if (state.lead !== null) {
+    el("line", { x1: x(state.lead), x2: x(state.lead), y1: top, y2: H - bottom, stroke: cssVar("--text-secondary"), "stroke-dasharray": "3 3" }, svg);
+  }
+
+  // optional: one line per time of day
+  if (state.split) {
+    for (const h of HOURS) {
+      const s = data.split[h];
+      if (s.length < 2) continue;
+      const d = s.map((p, i) => `${i ? "L" : "M"}${x(p.lead)},${y(p.mean)}`).join(" ");
+      el("path", { d, fill: "none", stroke: todColor(h), "stroke-width": 2, "stroke-dasharray": "6 4", opacity: 0.9 }, svg);
+    }
+  }
+
+  // the normal curve (as in the notebook)
+  const d = data.groups.map((g, i) => `${i ? "L" : "M"}${x(g.lead)},${y(g.mean)}`).join(" ");
+  el("path", { d, fill: "none", stroke: cssVar("--neutral-mark"), "stroke-width": 2 }, svg);
+
+  for (const g of data.groups) {
+    const single = g.hours.length === 1;
+    el("circle", {
+      cx: x(g.lead), cy: y(g.mean), r: state.lead === g.lead ? 7 : 5,
+      fill: single ? todColor(g.hours[0]) : cssVar("--neutral-mark"),
+      stroke: cssVar("--surface-1"), "stroke-width": 2,
+    }, svg);
+  }
+
+  // hover columns, wider than the dots
+  const colW = (W - left - right) / (data.groups.length - 1);
+  for (const g of data.groups) {
+    const hit = el("rect", { x: x(g.lead) - colW / 2, y: top, width: colW, height: H - top - bottom, fill: "transparent", style: "cursor:pointer" }, svg);
+    hit.addEventListener("mouseenter", (e) => {
+      setLead(g.lead);
+      const tods = g.hours.map((h) => `${todChip(h)} ${TOD_NAME[h]}`).join(", ");
+      showTip(e, `<b>Lead +${g.lead} h</b><br>${g.pts.length} forecasts, mean ${g.mean.toFixed(2)}<br>${tods}`);
+    });
+    hit.addEventListener("mousemove", (e) => showTip(e, tip.innerHTML));
+    hit.addEventListener("mouseleave", hideTip);
+  }
+}
+
+// ---------- side box: the selected group ----------
+function drawGroup(data) {
+  const box = $("group");
+  const g = data.groups.find((g) => g.lead === state.lead);
+  if (!g) {
+    box.innerHTML = `<h3>One group</h3><p class="muted">Hover over a dot in step 1 or a lead time in step 2.
+      Here you then see all forecasts that are averaged into that one point.</p>`;
+    return;
+  }
+  let rows = g.pts.map((p) => `<tr><td>${p.run + 1}</td><td>${fmtTime(p.valid)}</td>
+    <td>${todChip(p.hour)} ${TOD_NAME[p.hour]}</td><td>${p.err.toFixed(2)}</td></tr>`).join("");
+  const same = g.hours.length === 1
+    ? `All ${g.pts.length} forecasts are for <b>${TOD_NAME[g.hours[0]]}</b> (${pad2(g.hours[0])} UTC).`
+    : `The forecasts are for <b>${g.hours.length} different times of day</b>.`;
+  box.innerHTML = `<h3>Group: lead +${g.lead} h</h3>
+    <p style="margin:0 0 8px;">${same}</p>
+    <div class="scroll"><table><tr><th>Run</th><th>For</th><th>Time of day</th><th>Error</th></tr>${rows}
+    <tr class="mean"><td colspan="3">Mean = one dot in step 2</td><td>${g.mean.toFixed(2)}</td></tr></table></div>`;
+}
+
+// ---------- table view and explanation ----------
+function drawTable(data) {
+  const rows = data.groups.map((g) => `<tr><td>+${g.lead} h</td><td>${g.pts.length}</td><td>${g.mean.toFixed(2)}</td>
+    <td>${g.hours.map((h) => TOD_NAME[h]).join(", ")}</td></tr>`).join("");
+  $("table").innerHTML = `<table><tr><th>Lead</th><th>Forecasts</th><th>Mean error</th><th>Times of day</th></tr>${rows}</table>`;
+}
+
+function drawExplain(data) {
+  // how much the curve jumps up and down: mean absolute change between neighbours, minus the trend
+  const m = data.groups.map((g) => g.mean);
+  let jump = 0;
+  for (let i = 1; i < m.length - 1; i++) jump += Math.abs(m[i] - (m[i - 1] + m[i + 1]) / 2);
+  jump = jump / Math.max(1, m.length - 2);
+
+  let msg;
+  if (state.mode === "fixed") {
+    msg = `All runs start at 00 UTC, so <b>every lead time always lands on the same time of day</b>:
+      +12 h, +36 h, +60 h … are always midday, +24 h, +48 h … always night.
+      Each dot in step 2 is therefore a pure midday dot or a pure night dot, and neighbouring dots switch between them.
+      Tick <i>one line per time of day</i>: each colour rises steadily with lead time, and the grey curve jumps between those lines.
+      That is the zigzag.`;
+  } else {
+    msg = `The runs start at different times, so <b>one lead time now lands on different times of day</b> in different runs.
+      Each dot in step 2 mixes midday and night forecasts, and the time-of-day effect partly averages out.
+      With more runs, the grey curve gets smoother and only the rise with lead time remains.`;
+  }
+  if (state.tod === 0) msg += `<br><br>The extra midday error is set to 0, so there is no time-of-day effect and nothing to zigzag about.`;
+  msg += `<br><br><span class="muted">Zigzag size (average jump away from the straight line between neighbours): ${jump.toFixed(2)}</span>`;
+  $("explain").innerHTML = msg;
+}
+
+function drawLegend() {
+  $("legend").innerHTML = HOURS.map((h) => `<span>${todChip(h)} ${pad2(h)} UTC · ${TOD_NAME[h]}</span>`).join("")
+    + `<span><span class="chip" style="background:var(--neutral-mark)"></span> mixed times of day</span>`;
+}
+
+// ---------- wiring ----------
+let data;
+function render() {
+  $("runs-val").textContent = state.runs;
+  $("lead-val").textContent = `${state.maxLead} h`;
+  $("growth-val").textContent = state.growth.toFixed(1);
+  $("tod-val").textContent = state.tod.toFixed(1);
+  $("noise-val").textContent = state.noise.toFixed(2);
+  data = buildData();
+  if (state.lead !== null && state.lead > state.maxLead) state.lead = null;
+  drawCalendar(data);
+  drawChart(data);
+  drawGroup(data);
+  drawTable(data);
+  drawExplain(data);
+}
+function setLead(lead) {
+  if (state.lead === lead) return;
+  state.lead = lead;
+  drawCalendar(data);
+  drawChart(data);
+  drawGroup(data);
+}
+
+document.querySelectorAll("#mode button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll("#mode button").forEach((x) => x.classList.toggle("on", x === b));
+  state.mode = b.dataset.mode;
+  render();
+}));
+for (const [id, key] of [["runs", "runs"], ["lead", "maxLead"], ["growth", "growth"], ["tod", "tod"], ["noise", "noise"]]) {
+  $(id).addEventListener("input", (e) => { state[key] = Number(e.target.value); render(); });
+}
+$("split").addEventListener("change", (e) => { state.split = e.target.checked; drawChart(data); });
+$("reroll").addEventListener("click", () => { state.seed += 1; render(); });
+window.addEventListener("resize", () => { drawCalendar(data); drawChart(data); });
+// matchMedia change: colours read from CSS need a redraw
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+drawLegend();
+render();
+</script>
+</body>
+</html>

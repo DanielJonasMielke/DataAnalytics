@@ -36,6 +36,7 @@ DWD station Hamburg-Fuhlsbüttel (01975), from 01.04.2024 until today, using the
   Notebook 06 also builds one unified table (`data/prepared/forecasts_vs_dwd.csv`) for the modelling step.
 - Add the features for modelling (error, model family, time of day, season, rain and extreme flags) with
   `uv run ./process_data/06_build_features.py`. It writes `data/prepared/features.csv`.
+- Score each model's rain forecast like a classifier (`model_data/01_rain_classification.ipynb`).
 
 ```
 ├── process_data/
@@ -49,6 +50,8 @@ DWD station Hamburg-Fuhlsbüttel (01975), from 01.04.2024 until today, using the
 ├── explore_data/
 │   ├── 01_first_look_dwd.ipynb ... 05_first_look_gfs.ipynb   first look at each source
 │   └── 06_compare_dwd_vs_models.ipynb                         DWD vs. each model, all models together
+├── model_data/
+│   └── 01_rain_classification.ipynb   rain yes/no scored like a classifier (precision, recall, F1)
 ├── data/                              downloaded CSV files (not in git)
 ├── pyproject.toml                     Python dependencies
 └── uv.lock                            exact package versions
